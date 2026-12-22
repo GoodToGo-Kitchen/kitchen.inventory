@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kitchen Inventory</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, sans-serif; color-scheme: light; }
+    body { margin: 0; padding: 16px; background: #f6f7f9; color: #111; }
+    .card { max-width: 720px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
+    h1 { font-size: 1.25rem; margin: 0 0 12px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .full { grid-column: 1 / -1; }
+    label { display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 4px; color: #444; }
+    input, select, button { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #ccc; font-size: 1rem; }
+    button { border: none; font-weight: 600; cursor: pointer; }
+    .btn-add { background: #1a73e8; color: #fff; margin-top: 12px; }
+    .actions { display: flex; gap: 10px; margin-top: 12px; }
+    .btn-export { background: #188038; color: #fff; }
+    .btn-clear { background: #e8eaed; color: #222; }
+    .table-wrap { overflow-x: auto; margin-top: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; min-width: 540px; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #eee; vertical-align: middle; }
+    tr.low-stock { background: #fef3c7; }
+    .badge { display: inline-block; font-size: 0.72rem; font-weight: 700; color: #92400e; background: #fde68a; padding: 2px 6px; border-radius: 999px; margin-left: 6px; }
+    .del { background: none; color: #c5221f; width: auto; padding: 4px 8px; font-size: 0.82rem; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Kitchen Inventory</h1>
+    <form id="invForm" class="grid">
+      <div class="full">
+        <label for="name">Inventory Name</label>
+        <input id="name" required placeholder="e.g., Olive oil, Canned tomatoes" />
+      </div>
+      <div>
+        <label for="stock">Current in Stock</label>
+        <input id="stock" type="number" min="0" step="any" value="0" required />
+      </div>
+      <div>
+        <label for="minStock">Min Stock (Before Reorder)</label>
+        <input id="minStock" type="number" min="0" step="any" value="1" required />
+      </div>
+      <div>
+        <label for="location">Storage Location</label>
+        <input id="location" list="locationList" placeholder="e.g., Pantry, Fridge, Freezer" required />
+        <datalist id="locationList">
+          <option value="Pantry"></option>
+          <option value="Fridge"></option>
+          <option value="Freezer"></option>
+          <option value="Cabinet"></option>
+          <option value="Walk-in"></option>
+        </datalist>
+      </div>
+      <div>
+        <label for="vendor">Vendor</label>
+        <input id="vendor" placeholder="e.g., Costco, Sysco, Local Market" />
+      </div>
+      <div class="full">
+        <button class="btn-add" type="submit">Add Item</button>
+      </div>
+    </form>
+
+    <div class="actions">
+      <button class="btn-export" id="exportBtn" type="button">Download CSV for Sheets</button>
+      <button class="btn-clear" id="clearBtn" type="button">Clear All</button>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Inventory Name</th>
+            <th>In Stock</th>
+            <th>Min Stock</th>
+            <th>Location</th>
+            <th>Vendor</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const KEY = "kitchen_inventory_v2";
+    const rowsEl = document.getElementById("rows");
+    const form = document.getElementById("invForm");
+
+    const load = () => JSON.parse(localStorage.getItem(KEY) || "[]");
+    const save = (data) => localStorage.setItem(KEY, JSON.stringify(data));
+    const escCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+
+    function render() {
+      const data = load();
+      rowsEl.innerHTML = data.map((r, i) => {
+        const stockNum = Number(r.stock);
+        const minNum = Number(r.minStock);
+        const isLow = !Number.isNaN(stockNum) && !Number.isNaN(minNum) && stockNum <= minNum;
+        return `
+          <tr class="${isLow ? "low-stock" : ""}">
+            <td>${escHtml(r.name)}${isLow ? '<span class="badge">Reorder</span>' : ""}</td>
+            <td>${escHtml(r.stock)}</td>
+            <td>${escHtml(r.minStock)}</td>
+            <td>${escHtml(r.location)}</td>
+            <td>${escHtml(r.vendor || "-")}</td>
+            <td><button class="del" data-i="${i}" type="button">Remove</button></td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const data = load();
+      data.push({
+        name: document.getElementById("name").value.trim(),
+        stock: document.getElementById("stock").value,
+        minStock: document.getElementById("minStock").value,
+        location: document.getElementById("location").value.trim(),
+        vendor: document.getElementById("vendor").value.trim(),
+        updated: new Date().toISOString().slice(0, 10)
+      });
+      save(data);
+      form.reset();
+      document.getElementById("stock").value = 0;
+      document.getElementById("minStock").value = 1;
+      document.getElementById("name").focus();
+      render();
+    });
+
+    rowsEl.addEventListener("click", (e) => {
+      if (!e.target.matches(".del")) return;
+      const data = load();
+      data.splice(Number(e.target.dataset.i), 1);
+      save(data);
+      render();
+    });
+
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const data = load();
+      const header = [
+        "Inventory Name",
+        "Current in Stock",
+        "Min Stock Before Reorder",
+        "Storage Location",
+        "Vendor",
+        "Updated"
+      ];
+      const lines = [header.map(escCsv).join(",")];
+      for (const r of data) {
+        lines.push([r.name, r.stock, r.minStock, r.location, r.vendor, r.updated].map(escCsv).join(","));
+      }
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `kitchen-inventory-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("clearBtn").addEventListener("click", () => {
+      if (!confirm("Delete all saved kitchen items?")) return;
+      localStorage.removeItem(KEY);
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>
